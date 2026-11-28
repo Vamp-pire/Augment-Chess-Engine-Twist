@@ -282,7 +282,14 @@ function acbFastAdapterModule(engine) {
       // captured. Treated as lasting the whole search.
       const protectedNow = Number(p.vigilanceProtection?.remaining ?? record?.attributes?.vigilanceProtection?.remaining) > 0
         || statuses.some((s) => ["outpost-protected", "permanent-protection", "sacrifice-protection"].includes(s));
-      const lockPly = Number(record?.attributes?.counterattackLockedPly ?? p.counterattackLockedPly);
+      let lockPly = Number(record?.attributes?.counterattackLockedPly ?? p.counterattackLockedPly);
+      // bear / hedgehog after a retaliation: cannot move while the ply is
+      // below bearMoveLockedUntilPly (in practice its owner's next turn)
+      const bearLock = Number(record?.attributes?.bearMoveLockedUntilPly);
+      if (!Number.isFinite(lockPly) && bearLock > plyNow) {
+        const own = p.color === "white" ? 0 : 1, first = plyNow + ((plyNow & 1) === own ? 0 : 1);
+        if (first < bearLock) lockPly = first;
+      }
       // Empty lunchbox (on any non-king piece): must stand next to its own
       // king within N of its owner's moves or it dies.
       const lunchbox = statuses.includes("empty-lunchbox") ? Number(record?.attributes?.emptyLunchboxRemaining ?? 3) : 0;
@@ -303,6 +310,8 @@ function acbFastAdapterModule(engine) {
         vipDue: Number.isFinite(vipDue) ? vipDue : undefined,
         freshUntil: Number.isFinite(freshUntil) ? freshUntil : undefined,
         lockPly: Number.isFinite(lockPly) ? lockPly : undefined,
+        // bear / hedgehog: retaliations left (taking it kills the taker)
+        counters: Number(record?.attributes?.bearRetaliationsRemaining) > 0 ? Number(record.attributes.bearRetaliationsRemaining) : undefined,
         noCapture: barrier || !!limit?.noCapture,
         immune: barrier || protectedNow
       };

@@ -20,7 +20,7 @@ const N = Number(opt("n", 40)), nodes = Number(opt("nodes", 60000)), extra = JSO
   const OLD = require(path.resolve(oldPath))(), NEW = require(path.resolve(newPath))();
   const lines = zlib.gunzipSync(fs.readFileSync(corpus)).toString().split("\n").filter(Boolean);
   const step = Math.max(1, Math.floor(lines.length / (N * 2)));
-  let used = 0, diff = 0, tOld = 0, tNew = 0, nOld = 0, nNew = 0;
+  let used = 0, diff = 0, diffPlain = 0, tOld = 0, tNew = 0, nOld = 0, nNew = 0;
   const key = (r) => `${r.ok}|${r.move ? `${r.move.from}-${r.move.to}-${r.move.promo ?? ""}` : "-"}|${r.score}|${r.depth}|${r.nodes}`;
   for (let i = 0; i < lines.length && used < N; i += step) {
     let input;
@@ -36,10 +36,10 @@ const N = Number(opt("n", 40)), nodes = Number(opt("nodes", 60000)), extra = JSO
     // alternate the order so neither side always gets the warm caches
     const [[ro, to], [rn, tn]] = used % 2 ? [run(OLD), run(NEW)] : [run(OLD), run(NEW)].reverse().reverse();
     tOld += to; tNew += tn; nOld += ro.nodes || 0; nNew += rn.nodes || 0;
-    if (key(ro) !== key(rn)) { diff++; console.log(`\nDIFF line ${i}: old ${key(ro)} / new ${key(rn)}`); }
+    if (key(ro) !== key(rn)) { diff++; if (!input.board.some((p) => p?.counters > 0)) diffPlain++; console.log(`\nDIFF line ${i}: old ${key(ro)} / new ${key(rn)}`); }
     process.stdout.write(`\r${used}/${N}`);
   }
-  console.log(`\npositions ${used}, node budget ${nodes}: ${diff} differ`);
+  console.log(`\npositions ${used}, node budget ${nodes}: ${diff} differ (${diffPlain} without counter pieces)`);
   console.log(`old ${Math.round(nOld / tOld)}k nodes/s, new ${Math.round(nNew / tNew)}k nodes/s (x${(nNew / tNew / (nOld / tOld)).toFixed(2)})`);
-  process.exit(diff ? 1 : 0);
+  process.exit(diffPlain ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -263,6 +263,10 @@ function acbFastEngineModule() {
     //       at 0 it dies.
     //   vd: "VIP" due ply (0 = none): a pawn alive at that ply becomes a VIP.
     const lb = new Int8Array(64), vd = new Int16Array(64);
+    // counter pieces (bear, hedgehog): retaliations left; taking such a piece
+    // kills the taker and the piece returns on the taker's square
+    const ct = new Uint8Array(64);
+    let anyCounter = false;
     //   um: the piece has moved since the ultimatum was set (it survives it)
     const um = new Uint8Array(64);
     //   px: slot of this piece's learned corrections (0 = none). slotExtra
@@ -424,6 +428,8 @@ function acbFastEngineModule() {
       fu[sq] = Number.isFinite(p.freshUntil) ? p.freshUntil : 0;
       lb[sq] = Number.isFinite(p.lunchbox) && p.lunchbox > 0 ? p.lunchbox : 0;
       vd[sq] = Number.isFinite(p.vipDue) && p.vipDue > 0 ? p.vipDue : 0;
+      ct[sq] = p.counters > 0 ? Math.min(255, p.counters | 0) : 0;
+      if (ct[sq]) anyCounter = true;
       const t = p.timers;
       if ((p.extra && p.extra.length) || (p.banned && p.banned.length) || t || p.sleepwalkFrom) {
         const ban = new Uint8Array(225);
@@ -475,6 +481,7 @@ function acbFastEngineModule() {
     const uMoved = new Uint8Array(MAXPLY * 2), uRookFrom = new Int32Array(MAXPLY * 2), uRookTo = new Int32Array(MAXPLY * 2);
     const uKind = new Uint8Array(MAXPLY * 2), uFl = new Uint8Array(MAXPLY * 2);
     const uLk0 = new Int16Array(MAXPLY * 2), uFu0 = new Int16Array(MAXPLY * 2), uLk1 = new Int16Array(MAXPLY * 2), uFu1 = new Int16Array(MAXPLY * 2);
+    const uCt0 = new Uint8Array(MAXPLY * 2), uCt1 = new Uint8Array(MAXPLY * 2);
     const uLb0 = new Int8Array(MAXPLY * 2), uVd0 = new Int16Array(MAXPLY * 2), uLb1 = new Int8Array(MAXPLY * 2), uVd1 = new Int16Array(MAXPLY * 2);
     const uPx0 = new Uint8Array(MAXPLY * 2), uPx1 = new Uint8Array(MAXPLY * 2);
     const uPenta = new Int8Array(MAXPLY * 2), uAnti = new Int16Array(MAXPLY * 2 * 2);
@@ -527,17 +534,19 @@ function acbFastEngineModule() {
       uLk0[sp] = lk[from]; uFu0[sp] = fu[from];
       uLk1[sp] = capSq >= 0 ? lk[capSq] : -1; uFu1[sp] = capSq >= 0 ? fu[capSq] : 0;
       uLb0[sp] = lb[from]; uVd0[sp] = vd[from]; uLb1[sp] = capSq >= 0 ? lb[capSq] : 0; uVd1[sp] = capSq >= 0 ? vd[capSq] : 0;
+      uCt0[sp] = ct[from]; uCt1[sp] = capSq >= 0 ? ct[capSq] : 0;
       uUm0[sp] = um[from]; uUm1[sp] = capSq >= 0 ? um[capSq] : 0;
       if (capSq >= 0) {
         if (kinds[pk[capSq] - 1].royal) royalLost[pc[capSq]]++;
         uPx1[sp] = px[capSq]; um[capSq] = 0;
-        lift(capSq); fl[capSq] = 0; lk[capSq] = -1; fu[capSq] = 0; lb[capSq] = 0; vd[capSq] = 0; px[capSq] = 0;
+        lift(capSq); fl[capSq] = 0; lk[capSq] = -1; fu[capSq] = 0; lb[capSq] = 0; vd[capSq] = 0; px[capSq] = 0; ct[capSq] = 0;
       }
       lift(from);
       put(to, promo || kd.becomes || k, color, 1);
       fl[to] = uFl[sp] & 63; fl[from] = 0;
       lk[to] = uLk0[sp]; fu[to] = uFu0[sp]; lk[from] = -1; fu[from] = 0;
       lb[to] = uLb0[sp]; vd[to] = uVd0[sp]; lb[from] = 0; vd[from] = 0;
+      ct[to] = uCt0[sp]; ct[from] = 0;
       uPx0[sp] = px[from]; px[to] = px[from]; px[from] = 0;
       um[to] = 1; um[from] = 0;
       for (let i = 0; i < crowns.length; i++) {
@@ -555,7 +564,18 @@ function acbFastEngineModule() {
         const rf = row + (kingSide ? 7 : 0), rt = to + (kingSide ? -1 : 1);
         // Only a real castle: our own piece on the corner and an empty square
         // for it next to the king.
-        if (pk[rf] && pc[rf] === color && !pk[rt]) { const rk = pk[rf], rc = pc[rf]; lift(rf); put(rt, rk, rc, 1); fl[rt] = fl[rf]; fl[rf] = 0; lk[rt] = lk[rf]; fu[rt] = fu[rf]; lk[rf] = -1; fu[rf] = 0; lb[rt] = lb[rf]; vd[rt] = vd[rf]; lb[rf] = 0; vd[rf] = 0; px[rt] = px[rf]; px[rf] = 0; uRookUm[sp] = um[rf]; um[rt] = 1; um[rf] = 0; uRookFrom[sp] = rf; uRookTo[sp] = rt; }
+        if (pk[rf] && pc[rf] === color && !pk[rt]) { const rk = pk[rf], rc = pc[rf]; lift(rf); put(rt, rk, rc, 1); fl[rt] = fl[rf]; fl[rf] = 0; lk[rt] = lk[rf]; fu[rt] = fu[rf]; lk[rf] = -1; fu[rf] = 0; lb[rt] = lb[rf]; vd[rt] = vd[rf]; lb[rf] = 0; vd[rf] = 0; ct[rt] = ct[rf]; ct[rf] = 0; px[rt] = px[rf]; px[rf] = 0; uRookUm[sp] = um[rf]; um[rt] = 1; um[rf] = 0; uRookFrom[sp] = rf; uRookTo[sp] = rt; }
+      }
+      // Taking a counter piece with retaliations left (the game's bear /
+      // hedgehog rule): the taker dies (a royal taker loses the game) and the
+      // piece returns on the taker's square, one retaliation fewer, unable to
+      // move on its owner's next turn.
+      if (anyCounter && capSq >= 0 && uCt1[sp] > 0 && ((cap >> 8) & 1) !== color) {
+        logChange(to, F_PIECE, pk[to] | (pc[to] << 8) | (pm[to] << 9) | (fl[to] << 10));
+        lift(to); fl[to] = 0;
+        logChange(from, F_SPAWN, 0);
+        put(from, cap & 255, (cap >> 8) & 1, 1);
+        ct[from] = uCt1[sp] - 1; lk[from] = rootPly + tp + 1;
       }
       ep = -1;
       if (kd.pawn && Math.abs((to >> 3) - (from >> 3)) === 2) ep = ((from + to) >> 1);
@@ -726,18 +746,18 @@ function acbFastEngineModule() {
         if (uPenta[sp]) pentaCnt[mover0]--;
         antiCnt[0] = uAnti[sp * 2]; antiCnt[1] = uAnti[sp * 2 + 1];
       }
-      if (timed) unboundary();
-      if (uRookFrom[sp] >= 0) { const rf = uRookFrom[sp], rt = uRookTo[sp], rk = pk[rt], rc = pc[rt]; lift(rt); put(rf, rk, rc, 0); fl[rf] = fl[rt]; fl[rt] = 0; lk[rf] = lk[rt]; fu[rf] = fu[rt]; lk[rt] = -1; fu[rt] = 0; lb[rf] = lb[rt]; vd[rf] = vd[rt]; lb[rt] = 0; vd[rt] = 0; px[rf] = px[rt]; px[rt] = 0; um[rf] = uRookUm[sp]; um[rt] = 0; }
+      if (timed || anyCounter) unboundary();
+      if (uRookFrom[sp] >= 0) { const rf = uRookFrom[sp], rt = uRookTo[sp], rk = pk[rt], rc = pc[rt]; lift(rt); put(rf, rk, rc, 0); fl[rf] = fl[rt]; fl[rt] = 0; lk[rf] = lk[rt]; fu[rf] = fu[rt]; lk[rt] = -1; fu[rt] = 0; lb[rf] = lb[rt]; vd[rf] = vd[rt]; lb[rt] = 0; vd[rt] = 0; ct[rf] = ct[rt]; ct[rt] = 0; px[rf] = px[rt]; px[rt] = 0; um[rf] = uRookUm[sp]; um[rt] = 0; }
       const color = pc[to];
       lift(to);
-      fl[to] = 0; lk[to] = -1; fu[to] = 0; lb[to] = 0; vd[to] = 0; px[to] = 0; um[to] = 0;
+      fl[to] = 0; lk[to] = -1; fu[to] = 0; lb[to] = 0; vd[to] = 0; px[to] = 0; um[to] = 0; ct[to] = 0;
       put(from, uKind[sp], color, uMoved[sp]);
-      fl[from] = uFl[sp] & 63; lk[from] = uLk0[sp]; fu[from] = uFu0[sp]; lb[from] = uLb0[sp]; vd[from] = uVd0[sp]; px[from] = uPx0[sp]; um[from] = uUm0[sp];
+      fl[from] = uFl[sp] & 63; lk[from] = uLk0[sp]; fu[from] = uFu0[sp]; lb[from] = uLb0[sp]; vd[from] = uVd0[sp]; px[from] = uPx0[sp]; um[from] = uUm0[sp]; ct[from] = uCt0[sp];
       const cap = uCap[sp];
       if (cap) {
         const cs = uCapSq[sp], ck = cap & 255, cc = (cap >> 8) & 1;
         if (kinds[ck - 1].royal) royalLost[cc]--;
-        put(cs, ck, cc, (cap >> 9) & 1); fl[cs] = (uFl[sp] >> 6) & 63; lk[cs] = uLk1[sp]; fu[cs] = uFu1[sp]; lb[cs] = uLb1[sp]; vd[cs] = uVd1[sp]; px[cs] = uPx1[sp]; um[cs] = uUm1[sp];
+        put(cs, ck, cc, (cap >> 9) & 1); fl[cs] = (uFl[sp] >> 6) & 63; lk[cs] = uLk1[sp]; fu[cs] = uFu1[sp]; lb[cs] = uLb1[sp]; vd[cs] = uVd1[sp]; px[cs] = uPx1[sp]; um[cs] = uUm1[sp]; ct[cs] = uCt1[sp];
       }
       ep = uEp[sp];
     }
